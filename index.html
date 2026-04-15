@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Taboo Game Manager</title>
+  <style>
+    body { font-family: Arial; background:#eee; padding:20px; }
+    h2 { text-align:center; }
+    .section { margin-top:25px; }
+    .row { display:flex; align-items:center; margin:10px 0; }
+
+    .player {
+      padding:6px 10px;
+      margin:4px;
+      border:2px solid #000;
+      background:#48ffbd;
+      cursor:grab;
+      display:inline-block;
+    }
+
+    .dropzone {
+      min-width:100px;
+      min-height:35px;
+      border:2px dashed #999;
+      margin:5px;
+      display:inline-block;
+      vertical-align:middle;
+    }
+
+    .court { background:#4fc3f7; padding:6px 10px; margin-left:10px; }
+
+    .c0 { color:black; }
+    .c1 { color:green; }
+    .c2 { color:blue; }
+    .c3 { color:orange; }
+    .c4 { color:red; }
+  </style>
+</head>
+<body>
+
+<h2>TABOO GAME MANAGER</h2>
+
+<div class="section">
+  <h3>Add Player</h3>
+  <input id="newPlayer" placeholder="Type name">
+  <button onclick="addPlayer()">Save</button>
+</div>
+
+<div class="section">
+  <h3>Players (drag)</h3>
+  <div id="playerList" ondrop="dropToPool(event)" ondragover="allowDrop(event)"></div>
+</div>
+
+<div class="section">
+  <h3>Current Game</h3>
+  <div id="currentGame"></div>
+  <button onclick="startGame()">Start Game</button>
+</div>
+
+<div class="section">
+  <h3>Next Game</h3>
+  <div id="nextGame"></div>
+</div>
+
+<div class="section">
+  <h3>Previous Game</h3>
+  <div id="prevGame"></div>
+</div>
+
+<div class="section">
+  <h3>Play Count</h3>
+  <div id="leaderboard"></div>
+</div>
+
+<script>
+let players = {};
+let currentSlots = Array(8).fill(null);
+let nextSlots = Array(8).fill(null);
+let prevMatches = [];
+
+function addPlayer() {
+  const name = document.getElementById("newPlayer").value.trim();
+  if (!name || players[name]) return;
+  players[name] = { games: 0 };
+  document.getElementById("newPlayer").value = "";
+  renderPlayers();
+  renderLeaderboard();
+}
+
+function renderPlayers() {
+  const el = document.getElementById("playerList");
+  el.innerHTML = "";
+  Object.keys(players).forEach(name => {
+    const d = document.createElement("div");
+    d.className = "player";
+    d.innerText = name;
+    d.draggable = true;
+    d.dataset.name = name;
+    d.ondragstart = drag;
+    el.appendChild(d);
+  });
+}
+
+function createBoard(containerId, slotsArray, boardName) {
+  const el = document.getElementById(containerId);
+  el.innerHTML = "";
+
+  for (let i = 0; i < 2; i++) {
+    const row = document.createElement("div");
+    row.className = "row";
+
+    for (let j = 0; j < 4; j++) {
+      const idx = i*4 + j;
+      const dz = document.createElement("div");
+      dz.className = "dropzone";
+      dz.dataset.index = idx;
+      dz.dataset.board = boardName;
+      dz.ondrop = drop;
+      dz.ondragover = allowDrop;
+
+      if (slotsArray[idx]) {
+        const p = document.createElement("div");
+        p.className = "player";
+        p.innerText = slotsArray[idx];
+        p.draggable = true;
+        p.dataset.name = slotsArray[idx];
+        p.dataset.fromIndex = idx;
+        p.dataset.fromBoard = boardName;
+        p.ondragstart = drag;
+        dz.appendChild(p);
+      }
+
+      row.appendChild(dz);
+      if (j==1) row.appendChild(document.createTextNode(" VS "));
+    }
+
+    const court = document.createElement("div");
+    court.className = "court";
+    court.innerText = i==0 ? "Court 2" : "Court 3";
+    row.appendChild(court);
+
+    el.appendChild(row);
+  }
+}
+
+function renderAllBoards() {
+  createBoard("currentGame", currentSlots, "current");
+  createBoard("nextGame", nextSlots, "next");
+
+  const prev = document.getElementById("prevGame");
+  prev.innerHTML = "";
+
+  prevMatches.slice(-5).reverse().forEach(m => {
+    const d = document.createElement("div");
+    d.innerText = `${m[0]} & ${m[1]} VS ${m[2]} & ${m[3]} | ${m[4]} & ${m[5]} VS ${m[6]} & ${m[7]}`;
+    prev.appendChild(d);
+  });
+}
+
+function allowDrop(e){ e.preventDefault(); }
+
+function drag(e){
+  e.dataTransfer.setData("name", e.target.dataset.name);
+  e.dataTransfer.setData("fromIndex", e.target.dataset.fromIndex || "");
+  e.dataTransfer.setData("fromBoard", e.target.dataset.fromBoard || "");
+}
+
+function drop(e) {
+  e.preventDefault();
+  const name = e.dataTransfer.getData("name");
+  const fromIndex = e.dataTransfer.getData("fromIndex");
+  const fromBoard = e.dataTransfer.getData("fromBoard");
+
+  const idx = e.currentTarget.dataset.index;
+  const board = e.currentTarget.dataset.board;
+
+  if (fromBoard === "current" && fromIndex !== "") currentSlots[fromIndex] = null;
+  if (fromBoard === "next" && fromIndex !== "") nextSlots[fromIndex] = null;
+
+  if (board === "current") currentSlots[idx] = name;
+  if (board === "next") nextSlots[idx] = name;
+
+  renderAllBoards();
+}
+
+function dropToPool(e) {
+  e.preventDefault();
+  const fromIndex = e.dataTransfer.getData("fromIndex");
+  const fromBoard = e.dataTransfer.getData("fromBoard");
+
+  if (fromBoard === "current" && fromIndex !== "") currentSlots[fromIndex] = null;
+  if (fromBoard === "next" && fromIndex !== "") nextSlots[fromIndex] = null;
+
+  renderAllBoards();
+}
+
+function startGame() {
+  if (currentSlots.filter(x=>x).length !== 8) return;
+
+  currentSlots.forEach(p => players[p].games++);
+  prevMatches.push([...currentSlots]);
+
+  currentSlots = [...nextSlots];
+  nextSlots = Array(8).fill(null);
+
+  renderLeaderboard();
+  renderAllBoards();
+}
+
+function renderLeaderboard() {
+  const el = document.getElementById("leaderboard");
+  el.innerHTML = "";
+
+  const sorted = Object.entries(players)
+    .map(([n,d])=>({name:n, games:d.games}))
+    .sort((a,b)=>b.games-a.games);
+
+  sorted.forEach(p=>{
+    let cls = 'c0';
+    if (p.games===1) cls='c1';
+    if (p.games===2) cls='c2';
+    if (p.games===3) cls='c3';
+    if (p.games>=4) cls='c4';
+
+    const d=document.createElement("div");
+    d.innerHTML = `${p.name} <span class='${cls}'>${p.games}</span>`;
+    el.appendChild(d);
+  });
+}
+
+renderPlayers();
+renderAllBoards();
+renderLeaderboard();
+</script>
+
+</body>
+</html>
